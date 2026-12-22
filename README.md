@@ -17,6 +17,21 @@ chmod +x install.sh
 
 Al terminar, reinicia con `reboot` y selecciona la sesión **Hyprland** en SDDM.
 
+## Actualización (sin volver a clonar)
+
+Una vez instalado, no hace falta volver a hacer `git clone`. Para recibir nuevos cambios del repo, actualizar Caelestia, refrescar `nwg-displays` y reaplicar la página **Pantalla** en Nexus:
+
+```bash
+./update.sh
+# o desde cualquier carpeta:
+~/.local/bin/caelestia-cachyos-update
+```
+
+Opciones útiles:
+- `./update.sh --configs-only`: solo hace `git pull` y sincroniza scripts, configs y Nexus en segundos (sin actualizar paquetes).
+- `./update.sh --keep-user-config`: actualiza paquetes, scripts y el fix de Quickshell sin sobrescribir tus cambios propios en `~/.config/caelestia/`.
+- `./update.sh --noconfirm`: acepta por defecto las confirmaciones de `paru` y `caelestia update`.
+
 ## Compatibilidad AM4 / AM5
 
 - **CPU AMD (AM4 / AM5):** comprueba e instala `amd-ucode` si no está presente.
@@ -43,6 +58,7 @@ Al terminar, reinicia con `reboot` y selecciona la sesión **Hyprland** en SDDM.
 ```text
 .
 ├── install.sh                         # Instalador principal (10 pasos)
+├── update.sh                          # Actualizador (git pull + caelestia update + Nexus)
 ├── bin/
 │   ├── caelestia-keybinds             # Menú buscable de atajos (Super + K)
 │   ├── toggle-bluelight               # Interruptor hyprsunset 4250K (Super + Alt + N)

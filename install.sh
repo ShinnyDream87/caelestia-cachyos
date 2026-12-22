@@ -265,6 +265,22 @@ fi
 
 python3 "$REPO_DIR/quickshell/setup-quickshell-override.py" "$REPO_DIR/quickshell/DisplayPage.qml"
 
+# Guardar ruta del repo y crear lanzador global de actualización
+mkdir -p "$HOME/.config/caelestia-cachyos"
+printf '%s\n' "$REPO_DIR" > "$HOME/.config/caelestia-cachyos/repo_path"
+cat > "$HOME/.local/bin/caelestia-cachyos-update" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_PATH_FILE="$HOME/.config/caelestia-cachyos/repo_path"
+if [[ ! -f "$REPO_PATH_FILE" ]]; then
+    echo "No se encontró $REPO_PATH_FILE. Ejecuta ./update.sh desde la carpeta del repositorio." >&2
+    exit 1
+fi
+exec "$(cat "$REPO_PATH_FILE")/update.sh" "$@"
+EOF
+chmod +x "$HOME/.local/bin/caelestia-cachyos-update"
+ok "Creado actualizador ~/.local/bin/caelestia-cachyos-update."
+
 # ------------------------------------------------------------------------------
 # Paso 10: Activación en vivo (si ya estás dentro de Hyprland) y resumen
 # ------------------------------------------------------------------------------
@@ -295,6 +311,7 @@ echo "  • Cursor              → Bibata-Modern-Ice (tamaño 24)"
 echo "  • Teclado             → Distribución española (es)"
 echo "  • GPU                 → Auto (compatible con AMD Radeon AM4/AM5, Ryzen iGPU y NVIDIA)"
 echo "  • NTFS                → Soporte ntfs-3g instalado"
+echo "  • Actualizar todo     → ./update.sh (o ~/.local/bin/caelestia-cachyos-update)"
 echo ""
 if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
     echo "Siguiente paso: ejecuta 'reboot' para arrancar en Hyprland + Caelestia."
