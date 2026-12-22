@@ -1,13 +1,11 @@
-# Caelestia Dots para CachyOS (AM4 / AM5)
-
-Instalador automático de **Caelestia Dots + Hyprland** sobre **CachyOS**, basado paso a paso en el tutorial de KaiGort ([Instalar cachyOS con caelestia dots NUEVO METODO](https://www.youtube.com/watch?v=G65EzYASihk)), con toda mi configuración personal añadida y preparado para funcionar tanto en **PCs de torre AM4/AM5** como en **portátiles**.
+# Mi Config de Caelestia Dots para CachyOS
 
 ## Instalación rápida
 
 Desde una instalación limpia de CachyOS (como tu usuario normal, **sin `sudo`**):
 
 ```bash
-git clone https://github.com/TU_USUARIO/caelestia-cachyos.git
+git clone https://github.com/ShinnyDream87/caelestia-cachyos.git
 cd caelestia-cachyos
 chmod +x install.sh
 ./install.sh
@@ -76,8 +74,3 @@ Opciones útiles:
 ```
 
 ## Créditos
-
-- Tutorial base: [KaiGort](https://www.youtube.com/watch?v=G65EzYASihk)
-- [caelestia-dots](https://github.com/caelestia-dots)
-- [nwg-displays](https://github.com/nwg-piotr/nwg-displays) (MIT)
-- [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) (GPL-3.0)
