@@ -1,0 +1,72 @@
+{
+    "appearance": {
+        "transparency": {
+            "enabled": true
+        }
+    },
+    "background": {
+        "wallpaperEnabled": true
+    },
+    "bar": {
+        "dragThreshold": 25,
+        "persistent": true,
+        "showOnHover": true,
+        "statusIcons": [
+            {
+                "enabled": true,
+                "id": "lockStatus"
+            },
+            {
+                "enabled": true,
+                "id": "audio"
+            },
+            {
+                "enabled": true,
+                "id": "microphone"
+            },
+            {
+                "enabled": true,
+                "id": "kbLayout"
+            },
+            {
+                "enabled": true,
+                "id": "network"
+            },
+            {
+                "enabled": true,
+                "id": "bluetooth"
+            },
+            {
+                "enabled": true,
+                "id": "battery"
+            }
+        ],
+        "workspaces": {
+            "maxWindowIcons": 10,
+            "occupiedBg": false,
+            "showUnoccupied": false,
+            "shown": 10
+        }
+    },
+    "dashboard": {
+        "showClockSeconds": false,
+        "showMedia": true,
+        "showOnHover": true
+    },
+    "launcher": {
+        "favouriteApps": [
+            "zen"
+        ]
+    },
+    "services": {
+        "audioIncrement": 0.01,
+        "clockFormat": "TwentyFourHour",
+        "dataUnits": "Decimal",
+        "gpuType": "Auto",
+        "maxVolume": 1,
+        "weatherUnits": "Celsius"
+    },
+    "sidebar": {
+        "enabled": true
+    }
+}

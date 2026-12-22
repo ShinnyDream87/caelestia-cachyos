@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Toggle hyprsunset blue-light filter
+
+TEMP="${1:-4250}"
+
+if pgrep -x hyprsunset >/dev/null; then
+    pkill -x hyprsunset
+    notify-send -u low -t 2000 "Luz azul" "Filtro desactivado"
+else
+    nohup hyprsunset -t "$TEMP" >/dev/null 2>&1 &
+    notify-send -u low -t 2000 "Luz azul" "Filtro activado (${TEMP}K)"
+fi

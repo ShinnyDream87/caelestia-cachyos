@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Windows-style display projection switcher for Caelestia / Hyprland 0.57+."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+MONITORS_CONF = Path.home() / ".config" / "hypr" / "monitors.conf"
+NWG_DISPLAYS = str(Path.home() / ".local" / "bin" / "nwg-displays")
+
+
+def notify(msg: str, urgency: str = "low") -> None:
+    subprocess.run(
+        ["notify-send", "-u", urgency, "-t", "2500", "Pantalla", msg],
+        check=False,
+    )
+
+
+def get_monitors() -> list[dict]:
+    out = subprocess.check_output(["hyprctl", "-j", "monitors", "all"], text=True)
+    return json.loads(out)
+
+
+def parse_mode(mode_str: str) -> tuple[int, int, float] | None:
+    m = re.match(r"^(\d+)x(\d+)@([\d.]+)Hz$", mode_str.strip())
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), float(m.group(3))
+
+
+def pick_safe_mode(mon: dict) -> tuple[str, int, int]:
+    name = mon.get("name", "")
+    modes = [parse_mode(m) for m in mon.get("availableModes", [])]
+    modes = [m for m in modes if m is not None]
+
+    if not modes:
+        return "preferred", mon.get("width", 1920), mon.get("height", 1080)
+
+    if name.startswith("eDP"):
+        # Prefer native highest resolution & refresh rate for internal laptop screen
+        modes.sort(key=lambda t: (t[0] * t[1], t[2]), reverse=True)
+        w, h, r = modes[0]
+        return f"{w}x{h}@{r:.2f}", w, h
+
+    # For external HDMI monitors with high width (>= 3000), cap at <= 60.5 Hz for HDMI 2.0 stability
+    max_res = max(w * h for w, h, _ in modes)
+    native = [m for m in modes if m[0] * m[1] == max_res]
+    if "HDMI" in name and native[0][0] >= 3000:
+        safe = [m for m in native if m[2] <= 60.5]
+        if safe:
+            safe.sort(key=lambda t: t[2], reverse=True)
+            w, h, r = safe[0]
+            return f"{w}x{h}@{r:.2f}", w, h
+
+    native.sort(key=lambda t: t[2], reverse=True)
+    w, h, r = native[0]
+    return f"{w}x{h}@{r:.2f}", w, h
+
+
+def apply_and_save(conf_lines: list[str], lua_cmds: list[str]) -> None:
+    MONITORS_CONF.parent.mkdir(parents=True, exist_ok=True)
+    content = "# Managed by nwg-displays / caelestia-display-mode\n" + "\n".join(conf_lines) + "\n"
+    MONITORS_CONF.write_text(content, encoding="utf-8")
+    for cmd in lua_cmds:
+        subprocess.run(["hyprctl", "eval", cmd], check=False, stdout=subprocess.DEVNULL)
+
+
+def run_mode(mode: str) -> int:
+    mons = get_monitors()
+    if not mons:
+        notify("No se detectaron pantallas", "critical")
+        return 1
+
+    internal = next((m for m in mons if m["name"].startswith("eDP")), mons[0])
+    externals = [m for m in mons if m["name"] != internal["name"]]
+
+    int_name = internal["name"]
+    int_mode, int_w, _ = pick_safe_mode(internal)
+
+    conf_lines: list[str] = []
+    lua_cmds: list[str] = []
+
+    if mode in ("extend", "safe60"):
+        conf_lines.append(f"monitor={int_name},{int_mode},0x0,1.0")
+        lua_cmds.append(f'hl.monitor({{ output = {json.dumps(int_name)}, mode = {json.dumps(int_mode)}, position = "0x0", scale = 1 }})')
+        x = int_w
+        for ext in externals:
+            ename = ext["name"]
+            emode, ew, _ = pick_safe_mode(ext)
+            conf_lines.append(f"monitor={ename},{emode},{x}x0,1.0")
+            lua_cmds.append(f'hl.monitor({{ output = {json.dumps(ename)}, mode = {json.dumps(emode)}, position = "{x}x0", scale = 1 }})')
+            x += ew
+        apply_and_save(conf_lines, lua_cmds)
+        notify("Modo ampliado aplicado (HDMI ≤60 Hz)")
+        return 0
+
+    if mode == "mirror":
+        if not externals:
+            notify("No hay pantalla externa conectada", "normal")
+            return 1
+        conf_lines.append(f"monitor={int_name},{int_mode},0x0,1.0")
+        lua_cmds.append(f'hl.monitor({{ output = {json.dumps(int_name)}, mode = {json.dumps(int_mode)}, position = "0x0", scale = 1 }})')
+        for ext in externals:
+            ename = ext["name"]
+            conf_lines.append(f"monitor={ename},1920x1080@60.00,0x0,1.0,mirror,{int_name}")
+            lua_cmds.append(
+                f'hl.monitor({{ output = {json.dumps(ename)}, mode = "1920x1080@60.00", position = "0x0", scale = 1, mirror = {json.dumps(int_name)} }})'
+            )
+        apply_and_save(conf_lines, lua_cmds)
+        notify("Pantalla duplicada (espejo 1080p 60 Hz)")
+        return 0
+
+    if mode == "external":
+        if not externals:
+            warn_label = "la del portátil" if int_name.startswith("eDP") else "la principal"
+            notify(f"No hay pantalla externa conectada (no se apaga {warn_label})", "normal")
+            return 1
+        x = 0
+        for ext in externals:
+            ename = ext["name"]
+            emode, ew, _ = pick_safe_mode(ext)
+            conf_lines.append(f"monitor={ename},{emode},{x}x0,1.0")
+            lua_cmds.append(f'hl.monitor({{ output = {json.dumps(ename)}, mode = {json.dumps(emode)}, position = "{x}x0", scale = 1 }})')
+            x += ew
+        conf_lines.append(f"monitor={int_name},disable")
+        lua_cmds.append(f'hl.monitor({{ output = {json.dumps(int_name)}, disabled = true }})')
+        apply_and_save(conf_lines, lua_cmds)
+        notify("Solo pantalla externa")
+        return 0
+
+    if mode == "internal":
+        conf_lines.append(f"monitor={int_name},{int_mode},0x0,1.0")
+        lua_cmds.append(f'hl.monitor({{ output = {json.dumps(int_name)}, mode = {json.dumps(int_mode)}, position = "0x0", scale = 1 }})')
+        for ext in externals:
+            ename = ext["name"]
+            conf_lines.append(f"monitor={ename},disable")
+            lua_cmds.append(f'hl.monitor({{ output = {json.dumps(ename)}, disabled = true }})')
+        apply_and_save(conf_lines, lua_cmds)
+        done_label = "Solo pantalla del portátil" if int_name.startswith("eDP") else "Solo pantalla principal"
+        notify(done_label)
+        return 0
+
+    notify(f"Modo desconocido: {mode}", "critical")
+    return 1
+
+
+def show_menu() -> int:
+    if subprocess.run(["pkill", "-x", "fuzzel"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return 0
+
+    has_laptop = False
+    try:
+        has_laptop = any(m["name"].startswith("eDP") for m in get_monitors())
+    except Exception:
+        pass
+    internal_label = "Solo pantalla del portátil" if has_laptop else "Solo pantalla principal"
+
+    options = [
+        ("Ampliar pantallas (escritorio extendido)", "extend"),
+        ("Duplicar pantalla (espejo 1080p 60Hz)", "mirror"),
+        ("Solo pantalla externa", "external"),
+        (internal_label, "internal"),
+        ("Configuración visual avanzada (nwg-displays)", "gui"),
+    ]
+    menu_input = "\n".join(label for label, _ in options) + "\n"
+    proc = subprocess.run(
+        [
+            "fuzzel",
+            "--dmenu",
+            "--prompt", "Pantalla > ",
+            "--placeholder", "Elegir modo de proyección...",
+            "--width", "56",
+            "--lines", "6",
+        ],
+        input=menu_input,
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return 0
+
+    choice = proc.stdout.strip()
+    for label, action in options:
+        if choice == label:
+            if action == "gui":
+                subprocess.Popen(
+                    [NWG_DISPLAYS],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return 0
+            return run_mode(action)
+    return 0
+
+
+def main() -> int:
+    arg = sys.argv[1] if len(sys.argv) > 1 else "menu"
+    if arg == "menu":
+        return show_menu()
+    return run_mode(arg)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

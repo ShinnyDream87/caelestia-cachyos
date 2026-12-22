@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Searchable keybinds cheatsheet for Caelestia / Hyprland (fuzzel dmenu).
+
+Reads ~/.config/hypr/variables.lua and overrides from
+~/.config/caelestia/hypr-vars.lua so it always reflects your active config
+and inherits Caelestia's dynamic fuzzel theme automatically.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+VARS_FILE = HOME / ".config" / "hypr" / "variables.lua"
+USER_VARS_FILE = HOME / ".config" / "caelestia" / "hypr-vars.lua"
+
+KEY_LABELS = {
+    "SUPER": "Super",
+    "SUPER_L": "Super",
+    "CTRL": "Ctrl",
+    "ALT": "Alt",
+    "SHIFT": "Shift",
+    "Page_Down": "RePág",
+    "Page_Up": "AvPág",
+    "mouse_down": "Rueda↓",
+    "mouse_up": "Rueda↑",
+    "mouse:272": "Clic izq",
+    "mouse:273": "Clic der",
+    "Backslash": "\\",
+    "Comma": ",",
+    "Period": ".",
+    "Minus": "-",
+    "Equal": "=",
+    "Backspace": "Retroceso",
+    "Space": "Espacio",
+    "Delete": "Supr",
+    "Escape": "Esc",
+    "Return": "Enter",
+    "Print": "ImprPant",
+    "Left": "←",
+    "Right": "→",
+    "Up": "↑",
+    "Down": "↓",
+    "left": "←",
+    "right": "→",
+    "up": "↑",
+    "down": "↓",
+    "TAB": "Tab",
+}
+
+
+def parse_lua_vars(path: Path) -> dict[str, str | list[str]]:
+    """Extract simple string and string-array assignments from a Lua table."""
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    # Strip line comments
+    text = re.sub(r"--[^\n]*", "", text)
+
+    result: dict[str, str | list[str]] = {}
+    # Arrays: key = { "a", "b" }
+    for m in re.finditer(r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\{([^}]*)\}', text):
+        key = m.group(1)
+        items = re.findall(r'"([^"]*)"', m.group(2))
+        if items:
+            result[key] = items
+    # Strings: key = "val"
+    for m in re.finditer(r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"', text):
+        result[m.group(1)] = m.group(2)
+    return result
+
+
+def fmt_combo(combo: str) -> str:
+    parts = [p.strip() for p in combo.split("+")]
+    return " + ".join(KEY_LABELS.get(p, p) for p in parts)
+
+
+def fmt_var(val: str | list[str] | None, suffix: str = "") -> str:
+    if not val:
+        return ""
+    if isinstance(val, list):
+        shown = " / ".join(fmt_combo(v) for v in val)
+    else:
+        shown = fmt_combo(val)
+    return f"{shown} + {suffix}" if suffix else shown
+
+
+def build_entries(v: dict[str, str | list[str]]) -> list[tuple[str, str, str]]:
+    def app(key: str, fallback: str) -> str:
+        val = v.get(key, fallback)
+        return val if isinstance(val, str) else fallback
+
+    browser = app("browser", "firefox")
+    terminal = app("terminal", "foot")
+    editor = app("editor", "codium")
+    explorer = app("fileExplorer", "thunar")
+    audio = app("audioSettings", "pwvucontrol")
+
+    raw: list[tuple[str, str | None, str]] = [
+        # Apps
+        ("Apps", fmt_var(v.get("kbTerminal")), f"Abrir terminal ({terminal})"),
+        ("Apps", fmt_var(v.get("kbBrowser")), f"Abrir navegador ({browser})"),
+        ("Apps", fmt_var(v.get("kbEditor")), f"Abrir editor ({editor})"),
+        ("Apps", fmt_var(v.get("kbFileExplorer")), f"Abrir archivos ({explorer})"),
+        ("Apps", fmt_var(v.get("kbAudioSettings")), f"Ajustes de audio ({audio})"),
+
+        # Caelestia / Shell
+        ("Shell", fmt_var(v.get("kbShowKeybinds", "SUPER + K")), "Mostrar este menú de atajos"),
+        ("Shell", "Super (pulsar)", "Abrir lanzador de apps"),
+        ("Shell", fmt_var(v.get("kbShowSidebar")), "Mostrar barra lateral / notificaciones"),
+        ("Shell", fmt_var(v.get("kbClearNotifs")), "Limpiar notificaciones"),
+        ("Shell", fmt_var(v.get("kbShowPanels")), "Mostrar todos los paneles de Caelestia"),
+        ("Shell", fmt_var(v.get("kbSession")), "Menú de sesión / apagado"),
+        ("Shell", fmt_var(v.get("kbLock")), "Bloquear pantalla"),
+        ("Shell", fmt_var(v.get("kbRestoreLock")), "Restaurar bloqueo"),
+        ("Shell", fmt_var(v.get("kbSleep")), "Suspender equipo"),
+        ("Shell", "Ctrl + Super + Alt + R", "Reiniciar shell de Caelestia"),
+        ("Shell", "Ctrl + Super + Shift + R", "Cerrar shell de Caelestia"),
+
+        # Workspaces especiales
+        ("Especial", fmt_var(v.get("kbSpecialWs")), "Workspace especial (scratchpad)"),
+        ("Especial", fmt_var(v.get("kbSystemMonitorWs")), "Monitor del sistema"),
+        ("Especial", fmt_var(v.get("kbMusicWs")), "Workspace de música"),
+        ("Especial", fmt_var(v.get("kbCommunicationWs")), "Workspace de comunicación"),
+        ("Especial", fmt_var(v.get("kbTodoWs")), "Workspace de tareas (todo)"),
+
+        # Ventanas
+        ("Ventana", fmt_var(v.get("kbCloseWindow")), "Cerrar ventana activa"),
+        ("Ventana", fmt_var(v.get("kbWindowFullscreen")), "Pantalla completa"),
+        ("Ventana", fmt_var(v.get("kbWindowBorderedFullscreen")), "Maximizar ventana"),
+        ("Ventana", fmt_var(v.get("kbToggleWindowFloating")), "Flotar / acoplar ventana"),
+        ("Ventana", fmt_var(v.get("kbPinWindow")), "Fijar ventana (siempre visible)"),
+        ("Ventana", fmt_var(v.get("kbWindowPip")), "Modo Picture-in-Picture"),
+        ("Ventana", fmt_var(v.get("kbCenterWindow")), "Centrar ventana"),
+        ("Ventana", fmt_var(v.get("kbNormalizeWindow")), "Normalizar tamaño y centrar"),
+        ("Ventana", "Super + ←/→/↑/↓", "Mover foco a ventana"),
+        ("Ventana", "Super + Shift + ←/→/↑/↓", "Mover ventana en dirección"),
+        ("Ventana", f"{fmt_var(v.get('kbMoveWindow'))} / Super + Clic izq", "Arrastrar ventana"),
+        ("Ventana", f"{fmt_var(v.get('kbResizeWindow'))} / Super + Clic der", "Redimensionar ventana"),
+        ("Ventana", fmt_var(v.get("kbWindowDecreaseWidth")), "Reducir ancho"),
+        ("Ventana", fmt_var(v.get("kbWindowIncreaseWidth")), "Aumentar ancho"),
+        ("Ventana", fmt_var(v.get("kbWindowDecreaseHeight")), "Reducir alto"),
+        ("Ventana", fmt_var(v.get("kbWindowIncreaseHeight")), "Aumentar alto"),
+
+        # Grupos / pestañas
+        ("Grupo", fmt_var(v.get("kbWindowCycleNext")), "Siguiente ventana (Alt+Tab)"),
+        ("Grupo", fmt_var(v.get("kbWindowCyclePrev")), "Ventana anterior"),
+        ("Grupo", fmt_var(v.get("kbToggleGroup")), "Agrupar / desagrupar en pestañas"),
+        ("Grupo", fmt_var(v.get("kbUngroup")), "Sacar ventana del grupo"),
+        ("Grupo", fmt_var(v.get("kbGroupLockActive")), "Bloquear grupo activo"),
+        ("Grupo", fmt_var(v.get("kbWindowGroupCycleNext")), "Siguiente pestaña del grupo"),
+        ("Grupo", fmt_var(v.get("kbWindowGroupCyclePrev")), "Pestaña anterior del grupo"),
+
+        # Workspaces
+        ("Workspace", fmt_var(v.get("kbGoToWs"), "0-9"), "Ir al workspace 1-10"),
+        ("Workspace", fmt_var(v.get("kbMoveWinToWs"), "0-9"), "Mover ventana al workspace"),
+        ("Workspace", fmt_var(v.get("kbMoveWinToWsSilent"), "0-9"), "Mover ventana (sin cambiar)"),
+        ("Workspace", fmt_var(v.get("kbNextWs")), "Siguiente workspace"),
+        ("Workspace", fmt_var(v.get("kbPrevWs")), "Workspace anterior"),
+        ("Workspace", fmt_var(v.get("kbMoveWinToWsNext")), "Enviar ventana al siguiente"),
+        ("Workspace", fmt_var(v.get("kbMoveWinToWsPrev")), "Enviar ventana al anterior"),
+        ("Workspace", fmt_var(v.get("kbMoveWinToWsSpecial")), "Enviar al scratchpad"),
+        ("Workspace", fmt_var(v.get("kbMoveWinFromWsSpecial")), "Sacar del scratchpad"),
+        ("Workspace", fmt_var(v.get("kbGoToWsGroup"), "0-9"), "Ir a grupo de workspaces"),
+        ("Workspace", fmt_var(v.get("kbMoveWinToWsGroup"), "0-9"), "Mover ventana a grupo"),
+
+        # Capturas y grabación
+        ("Captura", fmt_var(v.get("kbScreenshot")), "Captura de pantalla completa"),
+        ("Captura", fmt_var(v.get("kbScreenshotFreeze")), "Captura (congelar pantalla)"),
+        ("Captura", fmt_var(v.get("kbScreenshotRegion")), "Captura de región"),
+        ("Captura", fmt_var(v.get("kbRecord")), "Grabar pantalla"),
+        ("Captura", fmt_var(v.get("kbRecordSound")), "Grabar pantalla con audio"),
+        ("Captura", fmt_var(v.get("kbRecordRegion")), "Grabar región"),
+        ("Captura", fmt_var(v.get("kbColorPicker")), "Selector de color (hyprpicker)"),
+        ("Shell", "Super + Alt + N", "Activar / desactivar filtro luz azul"),
+        ("Shell", "Super + Shift + P", "Modo de pantalla / proyectar (Win+P)"),
+
+        # Portapapeles y emojis
+        ("Texto", fmt_var(v.get("kbClipboard")), "Historial del portapapeles"),
+        ("Texto", fmt_var(v.get("kbClipboardDel")), "Borrar elemento del portapapeles"),
+        ("Texto", fmt_var(v.get("kbClipboardPasteLatest")), "Escribir último copiado"),
+        ("Texto", fmt_var(v.get("kbEmoji")), "Selector de emojis"),
+
+        # Multimedia
+        ("Media", fmt_var(v.get("kbMediaToggle")), "Reproducir / pausar"),
+        ("Media", fmt_var(v.get("kbMediaNext")), "Siguiente pista"),
+        ("Media", fmt_var(v.get("kbMediaPrev")), "Pista anterior"),
+        ("Media", fmt_var(v.get("kbMediaStop")), "Detener reproducción"),
+        ("Media", fmt_var(v.get("kbVolumeMute")), "Silenciar / activar audio"),
+    ]
+
+    return [(cat, keys, desc) for cat, keys, desc in raw if keys]
+
+
+def main() -> int:
+    # Toggle off if fuzzel is already open
+    if subprocess.run(["pkill", "-x", "fuzzel"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return 0
+
+    variables = parse_lua_vars(VARS_FILE)
+    variables.update(parse_lua_vars(USER_VARS_FILE))
+
+    entries = build_entries(variables)
+    lines = [f"[{cat:<9}]  {desc:<40}  {keys}" for cat, keys, desc in entries]
+    menu_input = "\n".join(lines) + "\n"
+
+    proc = subprocess.run(
+        [
+            "fuzzel",
+            "--dmenu",
+            "--prompt", "Atajos > ",
+            "--placeholder", "Buscar atajo o acción...",
+            "--width", "82",
+            "--lines", "20",
+        ],
+        input=menu_input,
+        text=True,
+        capture_output=True,
+    )
+    return 0 if proc.returncode in (0, 1) else proc.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
